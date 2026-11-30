@@ -6,7 +6,7 @@
   var $$ = function (s, r) { return Array.prototype.slice.call((r || document).querySelectorAll(s)); };
   var UA = 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0 Safari/537.36';
   var STATE_KEY = 'fp_state_v1', CACHE_KEY = 'fp_cache_v1';
-  var APP_VERSION = '2.8.3';
+  var APP_VERSION = '2.9.0';
   var Bridge = window.AndroidBridge || null;
   // Web build: no native bridge, so HTTP goes through js/net.js (CORS relays, queue, cache)
   var WEB = !(Bridge && Bridge.httpGet) && !!window.WebNet;
@@ -49,6 +49,7 @@
   function save() {
     try { localStorage.setItem(STATE_KEY, JSON.stringify(S)); }
     catch (e) { toast('Could not save: device storage is full'); }
+    acctChanged(); // 2.9.0: queue an encrypted upload to Google Drive
   }
   var cacheTimer;
   function saveCache() {
@@ -2873,6 +2874,7 @@
   // ---------------- settings (menu of popups) ----------------
   function renderSettings(el) {
     var rows = [
+      ['account', '☁️', 'Account & Google Drive sync', acctStatus()],
       ['family', '👪', 'Persons & folders', (S.persons || []).length + ' persons · ' + S.members.length + ' folders'],
       ['manage', '👥', 'Manage profiles', 'Add, delete, move or reorder main names and sub-folders'],
       ['check', '🩺', 'Check accounts', 'Every sub-folder with broker, holdings and issues'],
@@ -2895,7 +2897,7 @@
       var pd = SET_DEST[r[0]];
       return '<button type="button" class="menu-row" data-set="' + r[0] + '"><span class="mr-ic">' + r[1] + '</span><span class="grow"><b>' + esc(r[2]) + '</b><small>' + esc(r[3]) + '</small></span>' + (pd ? pinHtml(pd) : '') + '<span class="muted">›</span></button>';
     }).join('') + '</div>';
-    x += '<div class="card hint">🔒 All portfolio data, profiles and documents are stored only in this browser on this device. Nothing is uploaded unless you turn on Dropbox backup (encrypted on this device first, into your own private app folder). API keys are encrypted here and sent only to the provider / relay you set for them.</div>';
+    x += '<div class="card hint">🔒 All portfolio data, profiles and documents are stored only in this browser on this device. Nothing is uploaded unless you turn on an account with Google Drive sync or Dropbox backup (both encrypted on this device first, into your own private app folder). API keys are encrypted here and sent only to the provider / relay you set for them.</div>';
     x += '<button class="btn danger block" id="wipe">Delete all data on this device</button>';
     el.innerHTML = x;
     bindPins(el);
@@ -2913,6 +2915,7 @@
         else if (k === 'prices') openPriceSettings();
         else if (k === 'brokers') openBrokers();
         else if (k === 'security') openSecurity();
+        else if (k === 'account') openAccount();
         else if (k === 'apikeys') setTab('apikeys');
         else if (k === 'appearance') openAppearance();
         else if (k === 'backup') openBackup();
@@ -2926,7 +2929,7 @@
       confirmBox('Delete ALL persons, folders, holdings, profiles, documents and saved API keys from this ' + (WEB ? 'browser' : 'phone') + '?', function () {
         S = C.emptyState(); CACHE = { quotes: {}, navs: {}, news: {} }; memberFilter = ''; personFilter = ''; unlockedUntil = 0;
         if (window.Vault) Vault.clearDocs().catch(function () { });
-        if (window.Secure) { Secure.vault.reset(); Secure.bio.remove(); } try { localStorage.removeItem('fp_dbx_on'); } catch (e) { } clsFilter = '';
+        if (window.Secure) { Secure.vault.reset(); Secure.bio.remove(); } if (window.Account) { Account.clear(); Account.bioForget(); ACC = null; DEK = null; } try { localStorage.removeItem('fp_dbx_on'); } catch (e) { } clsFilter = '';
         save(); saveCache(); applyTheme(); render(); renderDrawerScope(); toast('All data deleted');
       });
     };
@@ -3245,7 +3248,7 @@
   function openAbout() {
     openSheet('About', function (body) {
       setTimeout(function () { var hb = document.createElement('button'); hb.className = 'btn block mt'; hb.type = 'button'; hb.textContent = updateInfo ? '⬇ Update to ' + updateInfo.version : '🔄 Check for updates'; hb.onclick = function () { closeTop(); if (updateInfo) openUpdateSheet(); else checkForUpdate(true); }; body.appendChild(hb); }, 0);
-      body.innerHTML = '<div class="install-hero"><img src="icons/icon-192.png" alt=""><div><b>Dugar Portfolio ' + APP_VERSION + '</b><div class="hint">' + (WEB ? 'Web app (PWA)' : 'Android') + '</div></div></div><p class="hint">Prices: NSE India / BSE India where reachable, otherwise Yahoo Finance (unofficial, ~15 min delayed). MF NAV: mfapi.in / AMFI. Events: NSE. News: Google News. For information only, not investment advice.</p><p class="hint">All data stays on this device. Nothing is uploaded to any server; network requests only fetch public prices, NAVs and news. API keys you add are encrypted here and sent only to the provider / relay you set for them; Dropbox backup (optional) uploads a file encrypted on this device to your own app folder.</p>';
+      body.innerHTML = '<div class="install-hero"><img src="icons/icon-192.png" alt=""><div><b>Dugar Portfolio ' + APP_VERSION + '</b><div class="hint">' + (WEB ? 'Web app (PWA)' : 'Android') + '</div></div></div><p class="hint">Prices: NSE India / BSE India where reachable, otherwise Yahoo Finance (unofficial, ~15 min delayed). MF NAV: mfapi.in / AMFI. Events: NSE. News: Google News. For information only, not investment advice.</p><p class="hint">All data stays on this device. Nothing is uploaded to any server; network requests only fetch public prices, NAVs and news. API keys you add are encrypted here and sent only to the provider / relay you set for them; Dropbox backup and the account’s Google Drive sync (both optional) upload a file encrypted on this device to your own app folder.</p>';
     }, '', { size: 'form' });
   }
 
@@ -3974,7 +3977,7 @@
   // 2.6: optional lock when the app opens (and after 5 minutes in the background). PIN always works; fingerprint optional.
   var appLocked = false, hiddenAt = 0;
   function showAppLock() {
-    if (appLocked || !(S.settings.lockOnOpen && S.settings.pin && S.settings.pin.hash)) return;
+    if (appLocked || ACC || !(S.settings.lockOnOpen && S.settings.pin && S.settings.pin.hash)) return; // 2.9.0: the account sign-in replaces the PIN lock
     appLocked = true; document.body.classList.add('app-locked');
     var unlock = function () { appLocked = false; document.body.classList.remove('app-locked'); unlockedUntil = Date.now() + 5 * 60000; };
     pinPrompt('Dugar Portfolio is locked', bioAvailable() ? 'Use your fingerprint / Face ID or enter the app PIN' : 'Enter your app PIN', function (pin, done) {
@@ -5819,6 +5822,386 @@
   }
 
   // ---------------- boot ----------------
+  // ---------------- 2.9.0: account + encrypted Google Drive sync (no server) ----------------
+  // Account record (this device): Account.load() / 'fp_account_v1' = { userId, email, created, keyring, fileId,
+  // profileId, localStamp (last change here), syncedStamp (stamp both sides had at the last sync), lastSync,
+  // withDocs, bio }. The data key (DEK) is only in memory while signed in.
+  var ACC = null, DEK = null, syncT = null, syncBusy = false, syncMsg = '', acctRefresh = null;
+  var GCFG = window.DUGAR_CONFIG || {};
+  function acctOn() { return !!(window.Account && window.GDrive && window.Secure); }
+  function acctSave() { if (ACC) Account.save(ACC); }
+  function googleReady() { return acctOn() && GDrive.configured(); }
+  function notSetUpHtml() { return '<div class="card soft warn-t">⚠️ <b>Google sign-in not set up yet.</b> The app keeps working on this device only (local mode). Add the OAuth client ID in <code>js/config.js</code> (see README).</div>'; }
+  function fmtAgo(t) { if (!t) return 'never'; var m = Math.round((Date.now() - t) / 60000); return m < 1 ? 'just now' : (m < 60 ? m + ' min ago' : (m < 1440 ? Math.round(m / 60) + ' h ago' : fmtLocal(new Date(t)))); }
+  function acctStatus() { if (!ACC) return 'Off · data only on this device'; return ACC.userId + ' · ' + (DEK ? (syncMsg || ('synced ' + fmtAgo(ACC.lastSync))) : 'signed out'); }
+  function setSyncMsg(m) { syncMsg = m || ''; var d = $('#drawerVer'); if (d) d.textContent = 'Dugar Portfolio ' + APP_VERSION + (WEB ? ' · web' : '') + (ACC ? ' · ☁ ' + (DEK ? (syncMsg || 'synced ' + fmtAgo(ACC.lastSync)) : 'signed out') : ''); if (acctRefresh) acctRefresh(); }
+  // every save() marks the state changed; a quiet upload follows 8 s later while signed in to Google
+  function acctChanged() { if (!ACC) return; ACC.localStamp = Date.now(); acctSave(); if (DEK) { clearTimeout(syncT); syncT = setTimeout(function () { syncNow({ auto: true }); }, 8000); } }
+  function syncPayload() {
+    var obj = { app: 'DugarPortfolio', version: C.STATE_VERSION, appVersion: APP_VERSION, savedAt: new Date().toISOString(), state: S };
+    var rec = Secure.vault.exportRecord(); if (rec) obj.secure = rec; // the API-key vault stays encrypted with its own passphrase
+    return (ACC.withDocs && window.Vault ? Vault.exportDocs().then(function (d) { obj.docs = d; }) : Promise.resolve()).then(function () { return obj; });
+  }
+  function profileJson() { return JSON.stringify({ app: 'DugarPortfolio', userId: ACC.userId, email: ACC.email, created: ACC.created, appVersion: APP_VERSION, updated: new Date().toISOString() }); }
+  function uploadNow(stamp) {
+    stamp = stamp || ACC.localStamp || Date.now();
+    return syncPayload().then(function (obj) { return Account.sealState(DEK, ACC.keyring, obj, { stamp: stamp, userId: ACC.userId, appVersion: APP_VERSION, savedAt: obj.savedAt }); })
+      .then(function (env) { return GDrive.upload(GCFG.DRIVE_FILE, JSON.stringify(env), { stamp: String(stamp), userId: ACC.userId, v: '1' }, ACC.fileId); })
+      .catch(function (e) { if (ACC.fileId && e.status === 404) { ACC.fileId = ''; return uploadNow(stamp); } throw e; })
+      .then(function (f) {
+        ACC.fileId = f.id || ACC.fileId; ACC.syncedStamp = stamp; ACC.lastSync = Date.now(); acctSave();
+        if (ACC.profileId) return;
+        return GDrive.findFile(GCFG.PROFILE_FILE).then(function (p) { return GDrive.upload(GCFG.PROFILE_FILE, profileJson(), null, p && p.id); }).then(function (p) { ACC.profileId = p.id; acctSave(); });
+      });
+  }
+  // replace this device's data with a decrypted Drive copy (safety copy kept in fp_state_v1_pre_sync)
+  function applyRemote(obj, env) {
+    try { localStorage.setItem(STATE_KEY + '_pre_sync', JSON.stringify(S)); } catch (e) { }
+    var st = obj && obj.state; if (!st || !st.members) throw new Error('The Drive copy has no portfolio data');
+    S = C.migrate(JSON.parse(JSON.stringify(st))); if (window.FdGroup) FdGroup.migrateFds(S); C.setCustomBrokers(S.customBrokers || []); S.names = S.names || {}; C.setNameMap(S.names);
+    memberFilter = ''; personFilter = ''; clsFilter = '';
+    try { localStorage.setItem(STATE_KEY, JSON.stringify(S)); } catch (e) { toast('Could not save: device storage is full'); }
+    if (obj.secure && !Secure.vault.exists()) try { Secure.vault.importRecord(obj.secure); } catch (e) { }
+    ACC.keyring = env.keyring; ACC.localStamp = ACC.syncedStamp = +env.stamp || Date.now(); ACC.lastSync = Date.now(); acctSave();
+    applyTheme(); applyLayout(); render(); renderDrawerScope();
+    return (Array.isArray(obj.docs) && window.Vault ? Vault.importDocs(obj.docs, true).catch(function () { }) : Promise.resolve());
+  }
+  function downloadRemote(file) {
+    return GDrive.download(file.id).then(function (t) { var env = JSON.parse(t); return Account.openState(env, DEK).then(function (obj) { return { obj: obj, env: env }; }); });
+  }
+  // o: { auto, open, restore } — manual calls come from a tap, so Google's window may open
+  function syncNow(o) {
+    o = o || {};
+    if (!ACC || !DEK) return Promise.resolve();
+    if (!googleReady()) { setSyncMsg('Google sign-in not set up'); return Promise.resolve(); }
+    if (syncBusy) return Promise.resolve();
+    var getTok = GDrive.hasToken() ? Promise.resolve() : (o.auto ? Promise.reject(Object.assign(new Error('wait'), { code: 'auth' })) : GDrive.signIn({ hint: ACC.email }));
+    syncBusy = true; setSyncMsg('syncing…');
+    return getTok.then(function () { var tk = GDrive.token(); return tk && tk.email ? tk : GDrive.userInfo(); }).then(function (u) {
+      if (!Account.sameGoogleEmail(u.email, ACC.email)) { GDrive.signOut(); throw new Error('Google account ' + u.email + ' is not ' + ACC.email + ' (this account’s Gmail)'); }
+      return GDrive.findFile(GCFG.DRIVE_FILE);
+    }).then(function (file) {
+      if (file) ACC.fileId = file.id;
+      var remote = file ? +((file.appProperties || {}).stamp || 0) || 1 : 0;
+      var act = o.restore ? 'download' : Account.decide(ACC.localStamp, ACC.syncedStamp, remote);
+      if (act === 'upload') return uploadNow().then(function () { return 'Saved to Drive'; });
+      if (act === 'download') {
+        if (!file) return 'No Drive copy yet';
+        return downloadRemote(file).then(function (r) { return applyRemote(r.obj, r.env); }).then(function () { return 'Updated from Drive (' + fmtLocal(new Date(file.modifiedTime)) + ')'; });
+      }
+      if (act === 'conflict') {
+        return new Promise(function (res) {
+          syncBusy = false;
+          picker('Changed on this device and on another one. Which copy to keep?', [
+            { label: '📱 Keep this device’s copy', sub: 'changed ' + fmtAgo(ACC.localStamp) + ' · replaces the Drive copy', value: 'device' },
+            { label: '☁ Use the Drive copy', sub: 'saved ' + fmtLocal(new Date(file.modifiedTime)) + ' · replaces this device’s data', value: 'drive' },
+            { label: 'Decide later', value: '' }
+          ], function (v) {
+            syncBusy = true;
+            var p = v === 'device' ? uploadNow(Math.max(Date.now(), remote + 1)).then(function () { return 'Saved to Drive'; }) : (v === 'drive' ? downloadRemote(file).then(function (r) { return applyRemote(r.obj, r.env); }).then(function () { return 'Updated from Drive'; }) : Promise.resolve('Sync waiting: both copies changed'));
+            res(p);
+          });
+        });
+      }
+      ACC.lastSync = Date.now(); acctSave(); return '';
+    }).then(function (msg) {
+      syncBusy = false; setSyncMsg(''); if (msg && !o.auto) toast(msg); else if (msg && /Updated/.test(msg)) toast(msg);
+    }, function (e) {
+      syncBusy = false;
+      if (e.code === 'auth') { setSyncMsg('waiting for Google sign-in · tap Sync now'); if (!o.auto) toast(e.message === 'wait' ? 'Sign in with Google to sync' : e.message); return; }
+      setSyncMsg('sync failed'); if (!o.auto || o.open) toast('Drive sync: ' + e.message);
+    });
+  }
+  // ---- sign-in screen (shown when the app opens and this device has an account) ----
+  function showLogin(msg) {
+    if (!ACC || $('#acctLogin')) return;
+    DEK = null; document.body.classList.add('app-locked');
+    var bg = document.createElement('div'); bg.className = 'modal-bg lock-screen'; bg.id = 'acctLogin';
+    var bio = !!(ACC.bio && Secure.bio.enrolled());
+    bg.innerHTML = '<div class="modal text-modal acct-login" role="dialog" aria-modal="true"><img src="icons/icon-192.png" alt="" width="64" height="64"><h3>Dugar Portfolio</h3><div class="hint">Sign in to open your portfolio</div>' +
+      '<form id="alForm" autocomplete="on"><input id="alUser" name="username" autocomplete="username" autocapitalize="off" spellcheck="false" placeholder="User ID" aria-label="User ID">' +
+      '<input id="alPass" name="password" type="password" autocomplete="current-password" placeholder="Password" aria-label="Password">' +
+      '<div class="pin-err" id="alErr">' + esc(msg || '') + '</div><button class="btn block" id="alGo" type="submit">Sign in</button></form>' +
+      (bio ? '<button class="btn ghost block mt bio-btn" id="alBio" type="button">👆 Fingerprint / Face ID</button>' : '') +
+      '<div class="row wrap gap mt acct-links"><a href="#" id="alFid">Forgot User ID?</a><a href="#" id="alFpw">Forgot password?</a></div></div>';
+    document.body.appendChild(bg);
+    var err = $('#alErr', bg);
+    function done(dek) { DEK = dek; bg.remove(); document.body.classList.remove('app-locked'); toast('Signed in as ' + ACC.userId); afterLogin(); }
+    $('#alForm', bg).onsubmit = function (e) {
+      e.preventDefault();
+      var u = Account.normUserId($('#alUser', bg).value), p = $('#alPass', bg).value;
+      if (!u || !p) { err.textContent = 'Enter your User ID and password'; return; }
+      $('#alGo', bg).disabled = true; err.textContent = '…';
+      (u === ACC.userId ? Account.unwrapWithPassword(ACC.keyring, p) : Promise.reject(new Error('x'))).then(done, function () { $('#alGo', bg).disabled = false; err.textContent = 'Wrong User ID or password'; $('#alPass', bg).select(); });
+    };
+    if (bio) {
+      var runBio = function () { err.textContent = ''; Account.bioUnwrap(ACC.bio).then(done, function (e) { if ($('#acctLogin')) err.textContent = e.message; }); };
+      $('#alBio', bg).onclick = runBio; setTimeout(runBio, 300);
+    } else setTimeout(function () { $('#alUser', bg).focus(); }, 60);
+    $('#alFid', bg).onclick = function (e) { e.preventDefault(); forgotUserId(); };
+    $('#alFpw', bg).onclick = function (e) { e.preventDefault(); forgotPassword(); };
+  }
+  // right after sign-in (still inside the tap): get a Google token and check Drive for a newer copy
+  function afterLogin() {
+    setSyncMsg('');
+    if (!googleReady()) return;
+    if (GDrive.hasToken()) { syncNow({ open: true }); return; }
+    GDrive.signIn({ hint: ACC.email }).then(function () { syncNow({ open: true }); }, function (e) { setSyncMsg('not synced · tap Sync now'); toast('Drive sync paused: ' + e.message); });
+  }
+  function signOutAcct() {
+    clearTimeout(syncT);
+    var go = function () { DEK = null; if (window.GDrive) GDrive.signOut(); while (sheetStack.length) closeTop(); setSyncMsg(''); showLogin('Signed out'); };
+    if (ACC && DEK && ACC.localStamp > (ACC.syncedStamp || 0) && GDrive.hasToken()) syncNow({}).then(go); else go();
+  }
+  // ---- Google sign-in + email checks used by sign-up, new device, forgot ID / password ----
+  function googleIdentity(hint, prompt) {
+    return GDrive.signIn({ hint: hint, prompt: prompt === undefined ? 'select_account' : prompt }).then(function () { return GDrive.userInfo(); }).then(function (u) {
+      if (u.email_verified !== true && u.email_verified !== 'true') throw new Error('Google says ' + (u.email || 'this email') + ' is not verified. Verify it with Google first.');
+      return u;
+    });
+  }
+  function readProfile() { return GDrive.findFile(GCFG.PROFILE_FILE).then(function (f) { return f ? GDrive.download(f.id).then(function (t) { var p = JSON.parse(t); p._id = f.id; return p; }) : null; }); }
+  function pwMeterHtml() { return '<div class="pw-meter"><i id="pwBar"></i></div><div class="hint" id="pwTip"></div>'; }
+  function bindPwMeter(body, ctx) {
+    var a = $('#pw1', body), bar = $('#pwBar', body), tip = $('#pwTip', body);
+    a.addEventListener('input', function () { var r = Account.passwordCheck(a.value, ctx); bar.style.width = (a.value ? (r.score + 1) * 20 : 0) + '%'; bar.className = 'pw-s' + r.score; tip.textContent = a.value ? r.label + (r.tips.length ? ' · ' + r.tips.join(' · ') : '') : 'At least 10 characters; mix words, digits and symbols. This password unlocks your data on every device.'; });
+    a.dispatchEvent(new Event('input'));
+    return function () { var r = Account.passwordCheck(a.value, ctx); if (!r.ok) return 'Choose a stronger password (' + (r.tips.join(', ') || r.label) + ')'; if (a.value !== $('#pw2', body).value) return 'The two passwords do not match'; return ''; };
+  }
+  function pwFields(label) { return fld(label || 'Password', '<input id="pw1" type="password" autocomplete="new-password">') + pwMeterHtml() + fld('Same password again', '<input id="pw2" type="password" autocomplete="new-password">'); }
+  function busy(btn, on, txt) { if (!btn) return; btn.disabled = on; if (txt) btn.textContent = txt; }
+  // ---- sign-up ----
+  function openSignUp() {
+    if (!googleReady()) return openAccount();
+    var st = {};
+    openSheet('Create account', function (body) {
+      function step1(errMsg) {
+        body.innerHTML = '<p class="hint">Your portfolio is encrypted on this device and saved only in your own Google Drive (hidden app folder). No Dugar server.</p>' +
+          fld('Choose a User ID', inp('su_uid', st.userId || '', 'text', 'autocapitalize="off" autocomplete="username" spellcheck="false" maxlength="20" placeholder="4-20: a-z 0-9 . _"')) +
+          fld('Your Gmail', inp('su_mail', st.email || '', 'email', 'autocomplete="email" placeholder="name@gmail.com"')) +
+          '<div class="pin-err" id="su_err">' + esc(errMsg || '') + '</div><button class="btn block" id="su_g" type="button">Continue with Google</button><p class="hint">Google asks you to allow the app’s own Drive folder. Sign in with the same Gmail you typed.</p>';
+        $('#su_g', body).onclick = function () {
+          var uid = $('#su_uid', body).value, mail = $('#su_mail', body).value, e = Account.userIdError(uid) || Account.emailError(mail), b = this;
+          if (e) { $('#su_err', body).textContent = e; return; }
+          st.userId = Account.normUserId(uid); st.email = Account.normEmail(mail);
+          busy(b, true, 'Waiting for Google…');
+          googleIdentity(st.email).then(function (u) {
+            if (!Account.sameGoogleEmail(u.email, st.email)) { GDrive.signOut(); throw new Error('You signed in to Google as ' + u.email + ', not ' + st.email + '. Use the Gmail you typed.'); }
+            st.email = Account.normEmail(u.email);
+            return readProfile();
+          }).then(function (p) {
+            if (p) throw new Error('This Google account already has a Dugar Portfolio account (User ID “' + p.userId + '”). Use “I already have an account”.');
+            step2();
+          }).catch(function (er) { step1(er.message); });
+        };
+      }
+      function step2(errMsg) {
+        body.innerHTML = '<p class="hint">Signed in to Google as <b>' + esc(st.email) + '</b>. Now set your password: it encrypts your data and is never sent anywhere.</p>' + pwFields('Password') +
+          '<div class="pin-err" id="su_err">' + esc(errMsg || '') + '</div><button class="btn block" id="su_n" type="button">Continue</button>';
+        var chk = bindPwMeter(body, { userId: st.userId, email: st.email });
+        $('#su_n', body).onclick = function () {
+          var e = chk(); if (e) { $('#su_err', body).textContent = e; return; }
+          var pw = $('#pw1', body).value, b = this; busy(b, true, 'Encrypting…');
+          st.rk = Account.genRecoveryKey();
+          Account.createKeyring(pw, st.rk).then(function (r) { st.keyring = r.keyring; st.dek = r.dek; step3(); }, function (er) { busy(b, false, 'Continue'); $('#su_err', body).textContent = er.message; });
+        };
+      }
+      function step3(errMsg) {
+        body.innerHTML = '<div class="card soft rk-card"><b>🔑 Your Recovery Key</b><div class="rk-key" id="rkKey">' + esc(st.rk) + '</div><div class="hint">Shown only now. It is the only way back in if you forget your password. Keep it somewhere safe (not on this phone only).</div>' +
+          '<div class="row wrap gap mt"><button class="btn sm ghost grow" id="rkCopy" type="button">📋 Copy</button><button class="btn sm ghost grow" id="rkDl" type="button">⬇ Download</button><button class="btn sm ghost grow" id="rkMail" type="button">📧 Email to me</button></div><div class="hint" id="rkOut"></div></div>' +
+          '<label class="row gap mt"><input type="checkbox" id="rkOk"> I have saved my Recovery Key</label><div class="pin-err" id="su_err">' + esc(errMsg || '') + '</div><button class="btn block" id="su_c" type="button" disabled>Create account</button>';
+        $('#rkOk', body).onchange = function () { $('#su_c', body).disabled = !this.checked; };
+        $('#rkCopy', body).onclick = function () { copyText(st.rk, 'Recovery Key copied'); };
+        $('#rkDl', body).onclick = function () { downloadBlob(new Blob([recoveryText(st)], { type: 'text/plain' }), 'dugar-portfolio-recovery-key-' + st.userId + '.txt'); };
+        $('#rkMail', body).onclick = function () { var o = $('#rkOut', body); o.textContent = 'Waiting for Google…'; mailSelf(st.email, 'Your Dugar Portfolio Recovery Key', recoveryText(st)).then(function () { o.textContent = '✅ Sent to ' + st.email; }, function (e) { o.textContent = '⚠️ ' + e.message; }); };
+        $('#su_c', body).onclick = function () {
+          var b = this; busy(b, true, 'Saving to your Drive…');
+          ACC = { userId: st.userId, email: st.email, created: new Date().toISOString(), keyring: st.keyring, localStamp: Date.now(), syncedStamp: 0, withDocs: false };
+          DEK = st.dek;
+          (GDrive.hasToken() ? Promise.resolve() : GDrive.signIn({ hint: st.email })).then(function () { return uploadNow(); }).then(function () {
+            acctSave(); st.dek = null; step4();
+          }, function (e) { ACC = null; DEK = null; Account.clear(); busy(b, false, 'Create account'); $('#su_err', body).textContent = 'Could not save to Drive: ' + e.message; });
+        };
+      }
+      function step4() {
+        body.innerHTML = '<div class="card soft">✅ <b>Account created.</b> User ID <b>' + esc(ACC.userId) + '</b> · ' + esc(ACC.email) + '<div class="hint">Your encrypted portfolio is in your Google Drive. Changes are saved there by themselves while you are signed in. On another device: Account › I already have an account.</div></div>' +
+          '<div id="bioBox"></div><button class="btn block mt" id="su_done" type="button">Done</button>';
+        bioOffer($('#bioBox', body));
+        $('#su_done', body).onclick = function () { closeTop(); render(true); setSyncMsg(''); };
+      }
+      step1();
+    }, '', { size: 'form' });
+  }
+  function recoveryText(st) { return 'Dugar Portfolio Recovery Key\n\nUser ID: ' + st.userId + '\nGmail: ' + st.email + '\nRecovery Key: ' + st.rk + '\n\nUse it in the app: sign-in screen › Forgot password? It unlocks your encrypted data so you can set a new password.\nKeep it private. Anyone with this key and access to your Google account can open your portfolio.\n'; }
+  function copyText(t, ok) { (navigator.clipboard && navigator.clipboard.writeText ? navigator.clipboard.writeText(t) : Promise.reject()).then(function () { toast(ok || 'Copied'); }, function () { toast('Copy not allowed here: select and copy it by hand'); }); }
+  // gmail.send is asked for only here, on its own tap (incremental consent)
+  function mailSelf(to, subject, text) {
+    return (GDrive.hasToken(GDrive.GMAIL_SEND) ? Promise.resolve() : GDrive.signIn({ scope: GDrive.GMAIL_SEND, hint: to })).then(function () { return GDrive.sendMail(to, subject, text); });
+  }
+  function bioOffer(box) {
+    if (!box || !ACC || !DEK) return;
+    Secure.bio.supported().then(function (ok) {
+      if (!ok || !document.body.contains(box)) return;
+      box.innerHTML = ACC.bio ? '<div class="hint">👆 Fingerprint / Face ID sign-in is on for this device.</div>' : '<div class="card soft"><b>👆 Fingerprint / Face ID</b><div class="hint">Sign in on this device without typing the password.</div><button class="btn sm mt" type="button" id="bioOn">Turn on</button></div>';
+      var b = $('#bioOn', box); if (b) b.onclick = function () { Account.bioWrap(DEK).then(function (w) { ACC.bio = w; acctSave(); toast('Fingerprint / Face ID sign-in on' + (w.mode === 'prf' ? '' : ' (device key)')); bioOffer(box); }, function (e) { toast(e.message); }); };
+    });
+  }
+  // ---- new device: Google + password ----
+  function openRestoreAccount() {
+    if (!googleReady()) return openAccount();
+    openSheet('Sign in on this device', function (body) {
+      var st = {};
+      function step1(errMsg) {
+        body.innerHTML = '<p class="hint">Sign in with the Gmail of your Dugar Portfolio account, then enter your password. Your encrypted data comes from your Google Drive.</p><div class="pin-err" id="rs_err">' + esc(errMsg || '') + '</div><button class="btn block" id="rs_g" type="button">Sign in with Google</button>';
+        $('#rs_g', body).onclick = function () {
+          var b = this; busy(b, true, 'Waiting for Google…');
+          googleIdentity('').then(function (u) { st.email = Account.normEmail(u.email); return Promise.all([readProfile(), GDrive.findFile(GCFG.DRIVE_FILE)]); }).then(function (r) {
+            if (!r[1]) throw new Error('No Dugar Portfolio data in the Drive of ' + st.email + '. Create an account instead.');
+            st.profile = r[0] || {}; st.file = r[1];
+            return GDrive.download(r[1].id);
+          }).then(function (t) { st.env = JSON.parse(t); if (!Account.isSyncEnvelope(st.env)) throw new Error('The Drive file is not a Dugar Portfolio sync file'); step2(); }).catch(function (e) { step1(e.message); });
+        };
+      }
+      function step2(errMsg) {
+        body.innerHTML = '<p class="hint">Found the account <b>' + esc(st.profile.userId || st.env.userId || '') + '</b> (' + esc(st.email) + '), saved ' + esc(fmtLocal(new Date(st.file.modifiedTime))) + '.</p>' +
+          fld('Password', '<input id="rs_pw" type="password" autocomplete="current-password">') + '<div class="pin-err" id="rs_err">' + esc(errMsg || '') + '</div><button class="btn block" id="rs_go" type="button">Open my portfolio</button><p class="hint"><a href="#" id="rs_fp">Forgot password?</a></p>';
+        $('#rs_fp', body).onclick = function (e) { e.preventDefault(); closeTop(); forgotPassword(); };
+        $('#rs_go', body).onclick = function () {
+          var b = this; busy(b, true, 'Decrypting…');
+          Account.unwrapWithPassword(st.env.keyring, $('#rs_pw', body).value).then(function (dek) {
+            return Account.openState(st.env, dek).then(function (obj) {
+              var go = function () {
+                ACC = { userId: st.profile.userId || st.env.userId, email: st.email, created: st.profile.created || '', keyring: st.env.keyring, fileId: st.file.id, profileId: st.profile._id || '', withDocs: !!obj.docs };
+                DEK = dek;
+                return applyRemote(obj, st.env).then(function () { $('#acctLogin') && $('#acctLogin').remove(); document.body.classList.remove('app-locked'); body.innerHTML = '<div class="card soft">✅ Signed in as <b>' + esc(ACC.userId) + '</b>. This device now syncs with your Drive.</div><div id="bioBox"></div><button class="btn block mt" id="rs_done" type="button">Done</button>'; bioOffer($('#bioBox', body)); $('#rs_done', body).onclick = function () { closeTop(); }; setSyncMsg(''); });
+              };
+              var hasLocal = S.holdings.length > 0;
+              if (!hasLocal) return go();
+              busy(b, false, 'Open my portfolio');
+              confirmBox('Replace this device’s data (' + S.holdings.length + ' holdings) with the Drive copy (' + ((obj.state && obj.state.holdings) || []).length + ' holdings)? A safety copy of this device’s data is kept.', go);
+            });
+          }).catch(function (e) { busy(b, false, 'Open my portfolio'); $('#rs_err', body).textContent = e.message; });
+        };
+      }
+      step1();
+    }, '', { size: 'form' });
+  }
+  // ---- forgot User ID: Google -> profile file -> show it, email it on request ----
+  function forgotUserId() {
+    if (!googleReady()) { toast('Google sign-in not set up yet'); return; }
+    openSheet('Forgot User ID', function (body) {
+      function draw(errMsg) {
+        body.innerHTML = '<p class="hint">Sign in with the Gmail you used for Dugar Portfolio. Your User ID is read from your Drive and shown here.</p><div class="pin-err" id="fi_err">' + esc(errMsg || '') + '</div><button class="btn block" id="fi_g" type="button">Sign in with Google</button>';
+        $('#fi_g', body).onclick = function () {
+          var b = this; busy(b, true, 'Waiting for Google…');
+          googleIdentity(ACC ? ACC.email : '').then(function (u) { return readProfile().then(function (p) { return { u: u, p: p }; }); }).then(function (r) {
+            if (!r.p || !r.p.userId) return draw('No Dugar Portfolio account for ' + r.u.email + '.');
+            var to = Account.normEmail(r.u.email);
+            body.innerHTML = '<div class="card soft">Your User ID<div class="rk-key">' + esc(r.p.userId) + '</div><div class="hint">' + esc(to) + '</div></div><button class="btn block mt" id="fi_m" type="button">📧 Email it to ' + esc(to) + '</button><div class="hint" id="fi_o"></div>';
+            $('#fi_m', body).onclick = function () {
+              var o = $('#fi_o', body); o.textContent = 'Waiting for Google…';
+              mailSelf(to, 'Your Dugar Portfolio User ID', 'Your Dugar Portfolio User ID is: ' + r.p.userId + '\n\nGmail: ' + to + '\nSign in with this User ID and your password. Forgot the password? Use “Forgot password?” with your Recovery Key.\n').then(function () { o.textContent = '✅ Sent to ' + to; }, function (e) { o.textContent = '⚠️ ' + e.message; });
+            };
+          }).catch(function (e) { draw(e.message); });
+        };
+      }
+      draw();
+    }, '', { size: 'form' });
+  }
+  // ---- forgot password: Google -> Drive copy -> Recovery Key unwraps the data key -> new password ----
+  function forgotPassword() {
+    if (!googleReady()) { toast('Google sign-in not set up yet'); return; }
+    openSheet('Forgot password', function (body) {
+      var st = {};
+      function step1(errMsg) {
+        body.innerHTML = '<p class="hint">You need your Recovery Key (shown once when the account was made). Sign in with the account’s Gmail first.</p><div class="pin-err" id="fp_err">' + esc(errMsg || '') + '</div><button class="btn block" id="fp_g" type="button">Sign in with Google</button>';
+        $('#fp_g', body).onclick = function () {
+          var b = this; busy(b, true, 'Waiting for Google…');
+          googleIdentity(ACC ? ACC.email : '').then(function (u) {
+            st.email = Account.normEmail(u.email);
+            if (ACC && !Account.sameGoogleEmail(st.email, ACC.email)) throw new Error('This device’s account uses ' + ACC.email + '. Sign in with that Gmail.');
+            return Promise.all([readProfile(), GDrive.findFile(GCFG.DRIVE_FILE)]);
+          }).then(function (r) { if (!r[1]) throw new Error('No Dugar Portfolio data in this Google Drive'); st.profile = r[0] || {}; st.file = r[1]; return GDrive.download(r[1].id); })
+            .then(function (t) { st.env = JSON.parse(t); step2(); }).catch(function (e) { step1(e.message); });
+        };
+      }
+      function step2(errMsg) {
+        body.innerHTML = '<p class="hint">Account <b>' + esc(st.profile.userId || st.env.userId || '') + '</b> · ' + esc(st.email) + '</p>' + fld('Recovery Key', inp('fp_rk', '', 'text', 'autocapitalize="characters" autocomplete="off" spellcheck="false" placeholder="XXXX-XXXX-XXXX-XXXX-XXXX-XXXX-XXXX-XXXX"')) + pwFields('New password') +
+          '<div class="pin-err" id="fp_err">' + esc(errMsg || '') + '</div><button class="btn block" id="fp_go" type="button">Set new password</button>';
+        var chk = bindPwMeter(body, { userId: st.profile.userId, email: st.email });
+        $('#fp_go', body).onclick = function () {
+          var e = chk(); if (e) { $('#fp_err', body).textContent = e; return; }
+          var b = this, pw = $('#pw1', body).value; busy(b, true, 'Checking…');
+          Account.unwrapWithRecovery(st.env.keyring, $('#fp_rk', body).value).then(function (dek) {
+            return Account.rewrapPassword(st.env.keyring, dek, pw).then(function (kr) {
+              // re-seal the Drive copy as it is (same data, same stamp) with the new key ring
+              return Account.openState(st.env, dek).then(function (obj) { return Account.sealState(dek, kr, obj, { stamp: st.env.stamp, userId: st.env.userId, appVersion: APP_VERSION, savedAt: st.env.savedAt }); })
+                .then(function (env2) { return GDrive.upload(GCFG.DRIVE_FILE, JSON.stringify(env2), { stamp: String(st.env.stamp || Date.now()), userId: String(st.env.userId || ''), v: '1' }, st.file.id); })
+                .then(function () {
+                  if (ACC && Account.sameGoogleEmail(ACC.email, st.email)) { ACC.keyring = kr; delete ACC.bio; acctSave(); DEK = dek; var lg = $('#acctLogin'); if (lg) { lg.remove(); document.body.classList.remove('app-locked'); } setSyncMsg(''); syncNow({ open: true }); }
+                  body.innerHTML = '<div class="card soft">✅ <b>New password set.</b> Use it on every device' + (ACC ? '' : ' (Account › I already have an account)') + '. Your Recovery Key stays the same.</div><button class="btn block mt" id="fp_done" type="button">Done</button>';
+                  $('#fp_done', body).onclick = function () { closeTop(); };
+                });
+            });
+          }).catch(function (er) { busy(b, false, 'Set new password'); $('#fp_err', body).textContent = er.message; });
+        };
+      }
+      step1();
+    }, '', { size: 'form' });
+  }
+  // ---- Settings › Account & Google Drive sync ----
+  function openAccount() {
+    openSheet('Account & Google Drive sync', function (body, entry) {
+      function draw() {
+        var x = '';
+        if (!googleReady()) x += notSetUpHtml();
+        if (!ACC) {
+          x += '<p class="hint">Today your data is only on this device. With an account it is also kept, encrypted on this device, in your own Google Drive (a hidden app folder only this app can see), so you can sign in on another phone or computer.</p>';
+          if (googleReady()) x += '<button class="btn block" id="ac_new" type="button">Create account</button><button class="btn ghost block mt" id="ac_have" type="button">I already have an account (new device)</button><p class="hint mt"><a href="#" id="ac_fid">Forgot User ID?</a> · <a href="#" id="ac_fpw">Forgot password?</a></p>';
+        } else {
+          x += '<div class="card soft"><b>' + esc(ACC.userId) + '</b> · ' + esc(ACC.email) + '<div class="hint">' + (DEK ? '☁ ' + esc(syncMsg || ('Last synced ' + fmtAgo(ACC.lastSync))) + (ACC.localStamp > (ACC.syncedStamp || 0) ? ' · changes waiting' : '') : 'Signed out') + (GDrive.hasToken() ? ' · Google connected' : ' · Google not connected (tap Sync now)') + '</div></div>';
+          if (DEK) {
+            x += '<div class="row wrap gap mt"><button class="btn grow" id="ac_sync" type="button">🔄 Sync now</button><button class="btn ghost grow" id="ac_rest" type="button">☁ Restore from Drive</button></div>';
+            x += '<div class="row between toggle-row mt"><div><b>Include documents</b><div class="hint">FD receipts and ID proofs (bigger uploads)</div></div><label class="switch"><input type="checkbox" id="ac_docs"' + (ACC.withDocs ? ' checked' : '') + '><span></span></label></div>';
+            x += '<div id="bioBox"></div>';
+            if (ACC.bio) x += '<button class="btn ghost sm mt" id="ac_bioOff" type="button">Turn off fingerprint / Face ID sign-in</button>';
+            x += '<button class="btn ghost block mt" id="ac_out" type="button">🚪 Sign out</button>';
+          } else x += '<button class="btn block mt" id="ac_in" type="button">Sign in</button>';
+          x += '<p class="hint mt"><a href="#" id="ac_fpw">Forgot password? (Recovery Key)</a> · <a href="#" id="ac_rm">Remove account from this device</a></p>';
+        }
+        x += '<p class="hint">🔒 AES-256-GCM on this device with a random data key; the key is locked by your password and by your Recovery Key (PBKDF2-SHA256, ' + Secure.crypto.ITER.toLocaleString('en-IN') + ' rounds). Google stores only the encrypted file and a small profile (User ID, Gmail, dates). Neither Google nor the app maker can read your portfolio.</p>';
+        body.innerHTML = x;
+        var on = function (id, f) { var e = $('#' + id, body); if (e) e.onclick = function (ev) { ev.preventDefault(); f.call(this); }; };
+        on('ac_new', function () { closeTop(); openSignUp(); });
+        on('ac_have', function () { closeTop(); openRestoreAccount(); });
+        on('ac_fid', function () { forgotUserId(); });
+        on('ac_fpw', function () { forgotPassword(); });
+        on('ac_sync', function () { syncNow({}).then(draw); });
+        on('ac_rest', function () { confirmBox('Replace this device’s data with the copy in your Drive? (a safety copy of this device’s data is kept)', function () { syncNow({ restore: true }).then(draw); }); });
+        on('ac_out', signOutAcct);
+        on('ac_in', function () { closeTop(); showLogin(); });
+        on('ac_bioOff', function () { delete ACC.bio; acctSave(); Account.bioForget(); toast('Fingerprint / Face ID sign-in off'); draw(); });
+        on('ac_rm', function () { confirmBox('Remove the account from this device? Your data stays here and in your Drive; this device stops syncing until you sign in again.', function () { Account.clear(); Account.bioForget(); ACC = null; DEK = null; GDrive.signOut(); setSyncMsg(''); draw(); toast('Account removed from this device'); }); });
+        var dc = $('#ac_docs', body); if (dc) dc.onchange = function () { ACC.withDocs = this.checked; ACC.localStamp = Date.now(); acctSave(); toast(this.checked ? 'Documents will be included from the next sync' : 'Documents left out of sync'); };
+        bioOffer($('#bioBox', body));
+      }
+      acctRefresh = function () { if (!document.body.contains(body)) { acctRefresh = null; return; } if (!body.querySelector('input:focus')) draw(); };
+      draw();
+    }, '', { size: 'form' });
+  }
+  function acctBoot() {
+    if (!acctOn()) return;
+    ACC = Account.load();
+    if (ACC && googleReady()) { try { var l = document.createElement('link'); l.rel = 'preconnect'; l.href = 'https://accounts.google.com'; document.head.appendChild(l); } catch (e) { } }
+    if (ACC) showLogin();
+    document.addEventListener('visibilitychange', function () {
+      if (!ACC || !DEK) return;
+      if (document.hidden) { if (ACC.localStamp > (ACC.syncedStamp || 0) && GDrive.hasToken()) { clearTimeout(syncT); syncNow({ auto: true }); } acctHiddenAt = Date.now(); }
+      else if (acctHiddenAt && Date.now() - acctHiddenAt > 30 * 60000) showLogin('Signed out after 30 minutes away');
+    });
+  }
+  var acctHiddenAt = 0;
+
   function boot() {
     load(); applyTheme(); applyLayout(); bindFab(); setTimeout(purgeTrash, 5000);
     var sp = $('#splash'); if (sp) { sp.onclick = function () { hideSplash(true); }; }
@@ -5847,6 +6230,7 @@
     var qt = (location.search.match(/[?&]tab=(\w+)/) || [])[1];
     if (qt && /^(dashboard|holdings|stocks|mfs|fds|reports|news|import|settings|family|analysis|profiles|docs|apikeys)$/.test(qt)) tab = qt;
     setTab(tab); renderDrawerScope(); renderInstallTop();
+    acctBoot(); // 2.9.0: account sign-in screen when this device has an account
     showAppLock(); // 2.6: optional lock when the app opens (PIN always works, fingerprint optional)
     hideSplash();
     document.addEventListener('click', function (e) { var b = e.target && e.target.closest && e.target.closest('[data-act="unlockkeys"]'); if (b) { e.preventDefault(); unlockKeys(function () { refreshAll({ force: true }); }); } });

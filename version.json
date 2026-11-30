@@ -1,12 +1,23 @@
 {
-  "version": "2.8.3",
+  "version": "2.9.0",
   "notes": [
-    "New 'Maturity instruction' on every FD: Auto renewal, Withdraw on maturity or Not sure. Scanning a receipt fills it in when the receipt says so.",
-    "A matured FD now asks 'Auto-renewed or Withdrawn?' on the FDs screen and the dashboard. Withdrawn marks it redeemed (paid out). Auto-renewed marks it renewed and opens 'Add renewed FD' with the same person and bank, principal = old maturity value and new dates.",
-    "The renewed FD has a box to scan or attach the bank's renewal advice: it fills in the new FD and the copy is saved in Documents with both the old and the new FD. 'View renewal copy' opens it; each FD links to the one it renewed and the one it became (renewal chain).",
-    "If the FD was set to auto-renew and no renewal copy is attached yet, the app gently reminds you and shows '📎 Attach renewal copy' on the FD."
+    "Accounts with encrypted Google Drive sync, no Dugar server: choose a User ID, sign in with your Gmail (Google checks it is yours and verified) and set a password. Your whole portfolio is encrypted on the phone and saved only in a hidden app folder of your own Google Drive.",
+    "A Recovery Key is shown once when you create the account: copy it, download it or email it to yourself. It is the only way back in if you forget the password (sign-in screen › Forgot password?).",
+    "The app opens with a sign-in screen (User ID + password, or fingerprint / Face ID on that device). Changes are saved to Drive by themselves a few seconds later; when you open the app, a newer copy from another device is loaded. If both changed, you choose which copy to keep. Settings › Account: Sync now, Restore from Drive, Sign out.",
+    "New phone or computer: Account › I already have an account, sign in with Google and enter your password. Forgot User ID? Sign in with Google: it is shown and can be emailed to your Gmail.",
+    "Without an account everything works as before, only on this device."
   ],
   "history": [
+    {
+      "version": "2.9.0",
+      "notes": [
+        "Accounts with encrypted Google Drive sync, no Dugar server: choose a User ID, sign in with your Gmail (Google checks it is yours and verified) and set a password. Your whole portfolio is encrypted on the phone and saved only in a hidden app folder of your own Google Drive.",
+        "A Recovery Key is shown once when you create the account: copy it, download it or email it to yourself. It is the only way back in if you forget the password (sign-in screen › Forgot password?).",
+        "The app opens with a sign-in screen (User ID + password, or fingerprint / Face ID on that device). Changes are saved to Drive by themselves a few seconds later; when you open the app, a newer copy from another device is loaded. If both changed, you choose which copy to keep. Settings › Account: Sync now, Restore from Drive, Sign out.",
+        "New phone or computer: Account › I already have an account, sign in with Google and enter your password. Forgot User ID? Sign in with Google: it is shown and can be emailed to your Gmail.",
+        "Without an account everything works as before, only on this device."
+      ]
+    },
     {
       "version": "2.8.3",
       "notes": [
