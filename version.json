@@ -1,9 +1,17 @@
 {
-  "version": "4.03",
+  "version": "4.04",
   "notes": [
-    "‘Delete all data on this device’ moved from the main Settings page into Settings › Privacy, backup & restore, at the bottom under Danger zone, next to the backup buttons. It still asks twice before deleting."
+    "Holdings Summary import fix: mutual funds now get their scheme code from the fund list saved in the app the moment you tap Review, so they are no longer skipped while the online stock search is still running.",
+    "Re-importing a summary that earlier saved an SGB as a stock now moves that row to SGBs."
   ],
   "history": [
+    {
+      "version": "4.04",
+      "notes": [
+        "Holdings Summary import fix: mutual funds now get their scheme code from the fund list saved in the app the moment you tap Review, so they are no longer skipped while the online stock search is still running.",
+        "Re-importing a summary that earlier saved an SGB as a stock now moves that row to SGBs."
+      ]
+    },
     {
       "version": "4.03",
       "notes": [

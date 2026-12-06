@@ -1,4 +1,4 @@
-# Dugar MarketView (web app) v4.03
+# Dugar MarketView (web app) v4.04
 
 **Dugar MarketView** · Dugar Family
 
@@ -6,6 +6,9 @@ Family portfolio tracker (stocks, MFs, FDs, PPF/EPF/NPS…). Static PWA: all dat
 
 ## Project documents
 [PRD](docs/PRD.md) · [Design](docs/DESIGN.md) · [Architecture](docs/ARCHITECTURE.md) · [Data](docs/DATA.md) · [APIs](docs/API.md) · [Plan](docs/PLAN.md) · [Setup](docs/SETUP.md) · [Features](docs/FEATURES.md) · [Security](docs/SECURITY.md) · [Integrations](docs/INTEGRATIONS.md) · [Testing](docs/TESTING.md) · [Debugging](docs/DEBUGGING.md)
+
+## New in 4.04
+- **Summary import fix** (`js/app/import.js`): `saveAll` fills missing MF scheme codes from `MFLIST.searchNow` + `MfCodes.pickScheme` (no wait for the online search; funds resolve first in `resolveAll`); a sync update whose file row is an SGB / bond moves an earlier plain stock row with `C.toDebt`.
 
 ## New in 4.03
 - **Delete all data moved** to Settings › Privacy, backup & restore (Danger zone card at the bottom); `wipeAllData()` in `js/app/settings.js`, same two confirmations.

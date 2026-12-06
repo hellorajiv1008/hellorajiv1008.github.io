@@ -36,6 +36,7 @@ function breezeCodes(drafts) {
 function importFile(f) {
   var name = (f.name || '').toLowerCase();
   toast('Reading ' + (f.name || 'file') + '…');
+  if (window.MFLIST) window.MFLIST.load().catch(function () { }); // 4.04: fund list ready for scheme codes at save
   // 2.14.8: the file's bytes decide how it is read (an "xls" that is really CSV, UTF-16 text, a renamed xlsx…)
   var p = readAsArrayBuffer(f).then(function (buf) { var fmt0 = C.sniffFormat(new Uint8Array(buf)); return (fmt0 === 'pdf' || fmt0 === 'image' ? Promise.resolve() : need('xlsx')).then(function () { return buf; }); }).then(function (buf) { // 3.13: SheetJS loads on first use
     var bytes = new Uint8Array(buf), fmt = C.sniffFormat(bytes);
@@ -222,6 +223,7 @@ function openPreview(res) {
     function resolveAll() {
       var btn = $('#p_resolve', body); btn.disabled = true; btn.textContent = 'Searching…';
       var todo = drafts.filter(function (d) { return d.include && ((d.type === 'stock' && !C.debtKind(d) && (!d.symbol || /\s/.test(d.symbol) || C.isIsin(d.symbol))) || (d.type === 'mf' && !d.schemeCode)); });
+      todo.sort(function (a, b) { return (b.type === 'mf') - (a.type === 'mf'); }); // 4.03: funds first (local list, instant)
       pool(todo, 3, function (d) {
         if (d.type === 'mf' && d.msId && !d.schemeCode) {
           var hit = MFC.lookup(d.msId, mfMap());
@@ -263,6 +265,8 @@ function openPreview(res) {
     }
     function keepTop() { var sel = $('#p_member', body); if (sel && sel.value !== '__new') defaultMember = sel.value === '__file' ? defaultMember : sel.value; var so = $('#p_source', body); if (so) srcLabel0 = so.value.trim(); }
     function saveAll() {
+      // 4.03: funds without a scheme code get it from the saved AMFI list right away (the online stock search can still be running)
+      if (window.MFLIST && window.MfCodes) drafts.forEach(function (d) { if (d.include && d.type === 'mf' && !d.schemeCode && d.name) { var pk = MfCodes.pickScheme(MFLIST.searchNow(MfCodes.searchQuery(d.name)), d.name); if (pk) { d.schemeCode = String(pk.schemeCode); d.name = pk.schemeName; } } });
       var sel = $('#p_member', body).value, source = $('#p_source', body).value.trim().replace(/\s+/g, ' ');
       if (!source) return toast('Enter the source (broker / account) of this statement');
       if (sel === '__new') return toast('Choose a folder');
@@ -416,6 +420,7 @@ function openSyncPreview(groups, source, mode, onDone) {
           if (h.type === 'mf') { h.units = +x.qty; var inv = +x.invested || (x.avgPrice ? x.avgPrice * x.qty : 0); if (inv) h.invested = inv; }
           else { h.qty = +x.qty; if (+x.avgPrice > 0) h.avgPrice = +x.avgPrice; if (+x.ltp > 0) h.lastPrice = +x.ltp; else if (+x.value > 0 && +x.qty > 0) h.lastPrice = +x.value / +x.qty; if (x.pledged !== undefined) h.pledged = +x.pledged || 0; if (x.notes) h.notes = String(x.notes); }
           applyImportMetadata(h, x); h.source = source; counts.u++;
+          if (h.type === 'stock' && x.type === 'stock') { var dk3 = C.debtKind(x); if (dk3 && !C.isDebt(h) && C.toDebt(h, dk3)) { if (x.name) h.name = x.name; } } // 4.03: an earlier wrong stock row becomes the SGB / bond
           if (h.type === 'mf') { if (x.folio) h.folio = String(x.folio).replace(/\s+/g, ''); if (x.msId) h.msId = x.msId; if (x.schemeCode && String(h.schemeCode || '') !== String(x.schemeCode)) { h.schemeCode = String(x.schemeCode); if (x.name) h.name = x.name; } var ln = +x.ltp || (+x.value > 0 && +x.qty > 0 ? +x.value / +x.qty : 0); if (ln > 0) h.lastNav = ln; }
         });
         d.unchanged.forEach(function (u) { u.h.source = source; applyImportMetadata(u.h, u.d); if (u.h.type === 'mf') { if (u.d.folio && !u.h.folio) u.h.folio = String(u.d.folio).replace(/\s+/g, ''); if (u.d.msId && !u.h.msId) u.h.msId = u.d.msId; } });
