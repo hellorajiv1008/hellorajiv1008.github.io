@@ -1,12 +1,15 @@
 {
-  "version": "4.02",
+  "version": "4.03",
   "notes": [
-    "Holdings Summary PDFs (Angel One and other brokers): stocks go to Stocks, the Units / NAV table to Mutual Funds (Direct / Regular and Growth / IDCW kept, so ‘Find codes’ picks the right AMFI scheme), Sovereign Gold Bonds to SGBs and fixed-deposit rows to FDs. Before, everything landed in Stocks.",
-    "Seven new themes in Settings › Theme › New themes: Mint Neu, Frost Glass, Graphite Glow, Clay Icons, Neon Ring, Lavender Dusk and Charcoal Gold. Each restyles buttons (pill shape, glow on hover, pressed look), chips, toggles, tabs, cards and icon tiles. Gains stay green and losses red; fonts work offline; the default theme is unchanged.",
-    "This site (hellorajiv1008.github.io) now runs the full current app (it was on 2.9.0); your saved data stays as it is.",
-    "Project documents for developers in docs/ (product, design, architecture, data, APIs, setup, testing, debugging)."
+    "‘Delete all data on this device’ moved from the main Settings page into Settings › Privacy, backup & restore, at the bottom under Danger zone, next to the backup buttons. It still asks twice before deleting."
   ],
   "history": [
+    {
+      "version": "4.03",
+      "notes": [
+        "‘Delete all data on this device’ moved from the main Settings page into Settings › Privacy, backup & restore, at the bottom under Danger zone, next to the backup buttons. It still asks twice before deleting."
+      ]
+    },
     {
       "version": "4.02",
       "notes": [

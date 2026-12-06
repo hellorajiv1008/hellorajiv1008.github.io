@@ -52,8 +52,9 @@
  * 4.01: css/kits-3-16.css (eight theme kits from the unpublished 3.16 work).
  * 3.15: css/kits-3-15.css (five new theme kits) + bundled Rajdhani and Jost fonts (no Google Fonts requests).
  * 4.02 (hellorajiv1008.github.io): css/kits-4-02.css (seven theme kits); also clears this site's old 2.9.0 cache fp-web-v2.9.0.
- * Bump VERSION whenever any shell file changes so clients pick up the new build. */
-var VERSION = 'b2-web-v4.02';
+ * Bump VERSION whenever any shell file changes so clients pick up the new build.
+ * 4.03: Delete all data moved into Privacy, backup & restore (no new files). */
+var VERSION = 'b2-web-v4.03';
 var SHELL = [
   './', 'index.html', 'manifest.webmanifest',
   'css/app.css', 'css/themes2.css', 'css/kits-2-18.css', 'css/kits-3-15.css', 'css/kits-3-16.css', 'css/kits-4-02.css', 'js/market.js', 'js/commodities.js', 'js/mflist.js', 'data/mf-schemes.json', 'data/mf-cats.json', 'js/barstore.js', 'js/mfrating.js',

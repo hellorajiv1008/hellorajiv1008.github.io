@@ -42,7 +42,6 @@ function renderSettings(el) {
   }).join('');
   x += debtSettingsHtml(); // 2.14.6: Show SGBs / Show Bonds
   x += '<div class="card hint">🔒 All portfolio data, profiles and documents are stored only in this browser on this device. Nothing is uploaded unless you turn on an account with Google Drive sync or Dropbox backup (both encrypted on this device first, into your own private app folder). API keys are encrypted here and sent only to the provider / relay you set for them.</div>';
-  x += '<button class="btn danger block" id="wipe">Delete all data on this device</button>';
   el.innerHTML = x;
   bindPins(el);
   bindDebtSettings(el);
@@ -73,17 +72,6 @@ function renderSettings(el) {
       else openAbout();
     };
   });
-  $('#wipe', el).onclick = function () {
-    confirmBox('Delete ALL persons, folders, holdings, profiles, documents and saved API keys from this ' + (WEB ? 'browser' : 'phone') + '?', function () {
-      confirmBox('This permanently deletes the data on this device, including documents and the automatic local backup. It cannot be undone. Delete everything now?', function () {
-        S = C.emptyState(); CACHE = { quotes: {}, navs: {}, news: {} }; memberFilter = ''; personFilter = ''; unlockedUntil = 0;
-        if (window.Vault) Vault.clearDocs().catch(function (e) { toast('Could not delete documents: ' + e.message); });
-        if (window.Secure) { Secure.vault.reset(); Secure.bio.remove(); } if (window.Account) { Account.clear(); Account.bioForget(); ACC = null; DEK = null; } try { localStorage.removeItem('fp_dbx_on'); } catch (e) { } clsFilter = '';
-        save(); try { localStorage.removeItem(AUTO_BACKUP_KEY); } catch (e2) { toast('Could not delete the automatic backup'); }
-        saveCache(); applyTheme(); render(); renderDrawerScope(); toast('All data deleted');
-      });
-    });
-  };
 }
 // 2.13.0: colours, layout, navigation, fonts, patterns and card style all live in Settings > Theme (renderThemesTab);
 // this sheet keeps the behaviour switches.
@@ -302,6 +290,18 @@ function finishDropboxAuth() {
     }).then(function () { localStorage.setItem('fp_dbx_on', '1'); LiveData.Dropbox.clearPending(); toast('Dropbox connected'); openBackup(); }, function (e) { LiveData.Dropbox.clearPending(); toast('Dropbox sign-in failed: ' + e.message); });
   });
 }
+// 4.03: 'Delete all data' moved from the Settings page into Privacy, backup & restore (Danger zone)
+function wipeAllData() {
+    confirmBox('Delete ALL persons, folders, holdings, profiles, documents and saved API keys from this ' + (WEB ? 'browser' : 'phone') + '?', function () {
+    confirmBox('This permanently deletes the data on this device, including documents and the automatic local backup. It cannot be undone. Delete everything now?', function () {
+      S = C.emptyState(); CACHE = { quotes: {}, navs: {}, news: {} }; memberFilter = ''; personFilter = ''; unlockedUntil = 0;
+      if (window.Vault) Vault.clearDocs().catch(function (e) { toast('Could not delete documents: ' + e.message); });
+      if (window.Secure) { Secure.vault.reset(); Secure.bio.remove(); } if (window.Account) { Account.clear(); Account.bioForget(); ACC = null; DEK = null; } try { localStorage.removeItem('fp_dbx_on'); } catch (e) { } clsFilter = '';
+      save(); try { localStorage.removeItem(AUTO_BACKUP_KEY); } catch (e2) { toast('Could not delete the automatic backup'); }
+      while (sheetStack.length) closeTop(); saveCache(); applyTheme(); render(); renderDrawerScope(); toast('All data deleted');
+    });
+  });
+}
 function openBackup() {
   openSheet('Privacy, backup & restore', function (body) {
     var prefs = autoBackupPrefs(), autoRaw = null;
@@ -318,7 +318,9 @@ function openBackup() {
     x += '<div class="card soft"><b>Automatic local safety snapshot</b><div class="hint">One rolling snapshot of portfolio data and settings in this browser only. It does not include documents or API keys, is not uploaded, and is lost if browser/site data is cleared. Runs when the app opens or saves data. Dropbox backups remain manual and encrypted.</div><label class="row check-row"><input type="checkbox" id="autoBk"' + (prefs.enabled ? ' checked' : '') + '> <span>Enable local snapshot</span></label><label class="field">Frequency<select id="autoBkFreq" class="input"><option value="daily"' + (prefs.frequency === 'daily' ? ' selected' : '') + '>Daily</option><option value="weekly"' + (prefs.frequency === 'weekly' ? ' selected' : '') + '>Weekly</option></select></label><div class="hint" id="autoBkStatus">Last snapshot: ' + esc(autoWhen) + '</div><button class="btn ghost block mt" id="restoreAuto" type="button"' + (autoRaw ? '' : ' disabled') + '>Restore local snapshot</button></div>';
     x += '<div class="card soft"><b>Restore</b><div class="hint">Works with backups from this app and the older Family Portfolio app (they are upgraded automatically). Choose which sections to replace; unchecked sections stay as they are.</div><label class="row check-row"><input type="checkbox" id="rsPortfolio" checked> <span>People, profiles, folders and holdings</span></label><label class="row check-row"><input type="checkbox" id="rsSettings" checked> <span>App settings</span></label><label class="row check-row"><input type="checkbox" id="rsDocs" checked> <span>Documents (when included in the backup)</span></label><label class="row check-row"><input type="checkbox" id="rsKeys" checked> <span>API-key vault (when included in the encrypted backup)</span></label><label class="row check-row"><input type="checkbox" id="rsSafety" checked> <span>Download an encrypted safety copy before restoring</span></label><button class="btn ghost block mt" id="restoreBtn">Restore from backup file</button><input type="file" id="restoreIn" accept=".json,.txt,.dpbk,application/json,application/octet-stream,text/*" hidden><button class="btn ghost block mt" id="pasteBtn">Paste backup text</button><textarea id="pasteIn" rows="5" placeholder="Paste the copied backup text here" style="display:none;width:100%;margin-top:8px"></textarea><button class="btn block mt" id="pasteGo" style="display:none">Restore pasted backup</button></div>';
     x += '<p class="hint">⚠️ The plain JSON backup contains profile details (PAN, Aadhaar, bank accounts) in readable form; prefer the encrypted backup. Restore accepts both (.dpbk and .json).</p>';
+    x += '<div class="card soft"><b>⚠️ Danger zone</b><div class="hint">Take an encrypted backup first. This removes every person, folder, holding, profile, document and saved API key from this ' + (WEB ? 'browser' : 'phone') + '.</div><button class="btn danger block mt" id="wipe" type="button">Delete all data on this device</button></div>';
     body.innerHTML = x;
+    $('#wipe', body).onclick = wipeAllData;
     if (window.Vault) Vault.listDocs().then(function (l) { var sz = l.reduce(function (a, d) { return a + (d.size || 0); }, 0); $('#bkDocInfo', body).textContent = '(' + l.length + ' file' + (l.length === 1 ? '' : 's') + ', ' + fmtSize(sz) + (sz > 20 * 1048576 ? ', large' : '') + ')'; if (!l.length) $('#bkDocs', body).disabled = true; }).catch(function () { $('#bkDocInfo', body).textContent = '(unavailable)'; });
     function backupSelection() {
       var sections = [], state = { version: C.STATE_VERSION };
