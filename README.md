@@ -1,4 +1,4 @@
-# Dugar MarketView (web app) v4.04
+# Dugar MarketView (web app) v4.05
 
 **Dugar MarketView** · Dugar Family
 
@@ -6,6 +6,9 @@ Family portfolio tracker (stocks, MFs, FDs, PPF/EPF/NPS…). Static PWA: all dat
 
 ## Project documents
 [PRD](docs/PRD.md) · [Design](docs/DESIGN.md) · [Architecture](docs/ARCHITECTURE.md) · [Data](docs/DATA.md) · [APIs](docs/API.md) · [Plan](docs/PLAN.md) · [Setup](docs/SETUP.md) · [Features](docs/FEATURES.md) · [Security](docs/SECURITY.md) · [Integrations](docs/INTEGRATIONS.md) · [Testing](docs/TESTING.md) · [Debugging](docs/DEBUGGING.md)
+
+## New in 4.05
+- Sync import: an *unchanged* row that is an SGB / bond but was saved as a stock is moved with `C.toDebt` (4.04 only did this for updated rows).
 
 ## New in 4.04
 - **Summary import fix** (`js/app/import.js`): `saveAll` fills missing MF scheme codes from `MFLIST.searchNow` + `MfCodes.pickScheme` (no wait for the online search; funds resolve first in `resolveAll`); a sync update whose file row is an SGB / bond moves an earlier plain stock row with `C.toDebt`.

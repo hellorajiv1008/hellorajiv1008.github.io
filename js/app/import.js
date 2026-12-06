@@ -420,10 +420,10 @@ function openSyncPreview(groups, source, mode, onDone) {
           if (h.type === 'mf') { h.units = +x.qty; var inv = +x.invested || (x.avgPrice ? x.avgPrice * x.qty : 0); if (inv) h.invested = inv; }
           else { h.qty = +x.qty; if (+x.avgPrice > 0) h.avgPrice = +x.avgPrice; if (+x.ltp > 0) h.lastPrice = +x.ltp; else if (+x.value > 0 && +x.qty > 0) h.lastPrice = +x.value / +x.qty; if (x.pledged !== undefined) h.pledged = +x.pledged || 0; if (x.notes) h.notes = String(x.notes); }
           applyImportMetadata(h, x); h.source = source; counts.u++;
-          if (h.type === 'stock' && x.type === 'stock') { var dk3 = C.debtKind(x); if (dk3 && !C.isDebt(h) && C.toDebt(h, dk3)) { if (x.name) h.name = x.name; } } // 4.03: an earlier wrong stock row becomes the SGB / bond
+          if (h.type === 'stock' && x.type === 'stock') { var dk3 = C.debtKind(x) || C.debtKind(h); if (dk3 && !C.isDebt(h) && C.toDebt(h, dk3)) { if (x.name) h.name = x.name; } } // 4.03: an earlier wrong stock row becomes the SGB / bond
           if (h.type === 'mf') { if (x.folio) h.folio = String(x.folio).replace(/\s+/g, ''); if (x.msId) h.msId = x.msId; if (x.schemeCode && String(h.schemeCode || '') !== String(x.schemeCode)) { h.schemeCode = String(x.schemeCode); if (x.name) h.name = x.name; } var ln = +x.ltp || (+x.value > 0 && +x.qty > 0 ? +x.value / +x.qty : 0); if (ln > 0) h.lastNav = ln; }
         });
-        d.unchanged.forEach(function (u) { u.h.source = source; applyImportMetadata(u.h, u.d); if (u.h.type === 'mf') { if (u.d.folio && !u.h.folio) u.h.folio = String(u.d.folio).replace(/\s+/g, ''); if (u.d.msId && !u.h.msId) u.h.msId = u.d.msId; } });
+        d.unchanged.forEach(function (u) { u.h.source = source; applyImportMetadata(u.h, u.d); if (u.h.type === 'stock' && u.d.type === 'stock') { var dk4 = C.debtKind(u.d) || C.debtKind(u.h); if (dk4 && C.toDebt(u.h, dk4)) counts.u++; } /* 4.05: same row saved earlier as a stock moves to SGBs / bonds */ if (u.h.type === 'mf') { if (u.d.folio && !u.h.folio) u.h.folio = String(u.d.folio).replace(/\s+/g, ''); if (u.d.msId && !u.h.msId) u.h.msId = u.d.msId; } });
         d.added.forEach(function (x) { S.holdings.push(draftToHolding(x, mid, source)); counts.a++; });
         var fm = member(mid); if (fm) { fm.lastImport = Date.now(); fm.lastImportSource = source; }
       });

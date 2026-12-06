@@ -1,10 +1,15 @@
 {
-  "version": "4.04",
+  "version": "4.05",
   "notes": [
-    "Holdings Summary import fix: mutual funds now get their scheme code from the fund list saved in the app the moment you tap Review, so they are no longer skipped while the online stock search is still running.",
-    "Re-importing a summary that earlier saved an SGB as a stock now moves that row to SGBs."
+    "Re-importing a summary now also moves an SGB that an earlier import saved as a share, even when its quantity and price did not change."
   ],
   "history": [
+    {
+      "version": "4.05",
+      "notes": [
+        "Re-importing a summary now also moves an SGB that an earlier import saved as a share, even when its quantity and price did not change."
+      ]
+    },
     {
       "version": "4.04",
       "notes": [
